@@ -34,3 +34,7 @@ create policy "records: propriétaire uniquement" on public.records
   for all to authenticated
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
+
+-- Accès à la table pour les comptes connectés (les nouveaux projets Supabase ne l'accordent plus
+-- automatiquement). Les visiteurs non connectés (rôle anon) n'ont aucun accès.
+grant select, insert, update, delete on public.records to authenticated;
