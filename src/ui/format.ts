@@ -16,6 +16,8 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<
 
 /** « 150 g », « 5,29 oz », « 2 œufs ». */
 export function qtyLabel(mode: QtyMode, qty: number, unit?: string): string {
+  // Repas complet saisi par son total : pas de quantité à afficher.
+  if (mode === 'pc' && unit === 'repas' && qty === 1) return 'estimé';
   if (mode === 'pc') return `${fmt(qty, 1)} ${plural(unit || 'pièce', qty)}`;
   const u = store.settings.unit;
   return `${fmt(gramsToUnit(qty, u), u === 'oz' ? 2 : 1)} ${u}`;

@@ -11,6 +11,7 @@ import { initLibrary } from './ui/screens/library';
 import { initProgress } from './ui/screens/progress';
 import { initSettings } from './ui/screens/settings';
 import { showOnboarding } from './ui/screens/onboarding';
+import { cloud, initCloud } from './cloud/sync';
 
 async function start() {
   const root = document.getElementById('app')!;
@@ -26,7 +27,9 @@ async function start() {
   initAddSheet(root); initFoodSheet(root); initValueSheet(root);
   initToday(); initCalendar(); initLibrary(); initProgress(); initSettings();
   go('jour');
-  if (!store.settings.onboarded) showOnboarding(root);
+  try { await initCloud(); } catch (err) { console.warn('Cloud', err); }
+  // Premier lancement sans compte connecté : on propose de fixer ses objectifs.
+  if (!store.settings.onboarded && !cloud.email) showOnboarding(root);
 
   // Hors ligne : uniquement en production et en contexte sécurisé (HTTPS ou localhost).
   if (import.meta.env.PROD && 'serviceWorker' in navigator && isSecureContext) {

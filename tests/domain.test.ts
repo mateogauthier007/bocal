@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nutrients, round1, validateFoodValues, validateQty, estimatedExpenditure, unitToGrams, gramsToUnit } from '../src/domain/nutrition';
+import { nutrients, round1, validateFoodValues, validateQty, estimatedExpenditure, goalFromProfile, unitToGrams, gramsToUnit } from '../src/domain/nutrition';
 import { dayTotals, periodStats, monthGrid, weeks, classify } from '../src/domain/stats';
 import { searchFoods, seedFoods, plural, normalize } from '../src/domain/foods';
 import { lastKeys, startOfWeek, fromKey, keyOf } from '../src/domain/dates';
@@ -7,9 +7,18 @@ import type { Day, Entry, Settings } from '../src/domain/types';
 
 const S: Settings = {
   kcalGoal: 2200, protGoal: 140, tolerance: 5, unit: 'g', weekStart: 1, decimals: true, theme: 'auto',
-  profile: { sex: 'h', age: 29, height: 178, weight: 76, activity: 1.55 }, onboarded: true, lastBackup: null,
+  profile: { sex: 'h', age: 29, height: 178, weight: 76, activity: 1.55 }, goalMode: 'maintien', goalDelta: 300, onboarded: true, lastBackup: null,
 };
 const e = (p: Partial<Entry>): Entry => ({ id: Math.random().toString(36), meal: 'dej', name: 'x', mode: 'g', qty: 100, kcal: 100, prot: 10, t: '12:00', ...p });
+
+describe('objectif selon le but', () => {
+  it('retire le déficit ou ajoute le surplus à la dépense estimée', () => {
+    const tdee = estimatedExpenditure(S.profile);
+    expect(goalFromProfile(S.profile, 'maintien', 300)).toBe(tdee);
+    expect(goalFromProfile(S.profile, 'deficit', 300)).toBe(tdee - 300);
+    expect(goalFromProfile(S.profile, 'surplus', 250)).toBe(tdee + 250);
+  });
+});
 
 describe('calculs nutritionnels', () => {
   it('reproduit l’exemple du cahier des charges (poulet 150 g)', () => {

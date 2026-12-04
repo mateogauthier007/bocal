@@ -25,6 +25,8 @@ export interface Food {
   uses: number;
   last: string | null;
   lastQty?: number;
+  /** Dernière modification (ms), pour la synchronisation entre appareils. */
+  u?: number;
 }
 
 /**
@@ -51,11 +53,15 @@ export interface Day {
   goal: number;
   pgoal: number;
   entries: Entry[];
+  /** Dernière modification (ms), pour la synchronisation entre appareils. */
+  u?: number;
 }
 
 export type Sex = 'h' | 'f';
 export type Theme = 'auto' | 'light' | 'dark';
 export type WeightUnit = 'g' | 'oz';
+/** Direction de l'objectif calorique par rapport à la dépense estimée. */
+export type GoalMode = 'deficit' | 'maintien' | 'surplus';
 
 export interface Profile {
   sex: Sex;
@@ -75,6 +81,9 @@ export interface Settings {
   decimals: boolean;
   theme: Theme;
   profile: Profile;
+  goalMode: GoalMode;
+  /** Écart à la dépense estimée, en kcal (déficit ou surplus). */
+  goalDelta: number;
   onboarded: boolean;
   lastBackup: string | null;
 }

@@ -13,11 +13,16 @@ type Snapshot = Pick<Food, 'name' | 'mode' | 'kcal' | 'prot' | 'unit'> & { id: s
 interface Ctx { key: string; meal: MealId; entry?: Entry; food?: Snapshot }
 
 let ctx: Ctx = { key: ui.today, meal: 'dej' };
-let step: 'pick' | 'qty' = 'pick';
+let step: 'pick' | 'qty' | 'meal' = 'pick';
 let cat: Category | 'all' | 'recent' = 'all';
 let sheet: ReturnType<typeof createSheet>;
 let ed: Editor;
 let fresh = true;
+/** Repas complet : seulement le total kcal et protéines (photo estimée, restaurant…). */
+let med: Editor;
+let medFresh: string | null = null;
+export const WHOLE_MEAL_UNIT = 'repas';
+const isWholeMeal = (e: Entry) => !e.foodId && e.mode === 'pc' && e.unit === WHOLE_MEAL_UNIT;
 
 const SEARCH_ICON = '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="8.5" cy="8.5" r="6"/><path d="M13 13l5 5"/></svg>';
 const X = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
@@ -32,6 +37,7 @@ export function initAddSheet(root: HTMLElement) {
       <div class="chips" id="add-meals"></div>
       <div class="only-pick"><label class="search">${SEARCH_ICON}<input id="add-q" type="search" placeholder="Chercher un aliment" autocomplete="off" autocorrect="off" enterkeyhint="search"></label></div>
       <div class="only-qty"><div class="fname" id="add-fname"></div><p class="lib" id="add-phrase"></p><div class="res" id="add-res"></div></div>
+      <div class="only-meal"><input class="name-in" id="meal-name" type="text" placeholder="Repas complet" maxlength="40" autocomplete="off" enterkeyhint="done" aria-label="Nom du repas (facultatif)"><p class="lib" id="meal-phrase"></p></div>
     </div>
     <div class="body">
       <div class="only-pick pick">
@@ -45,15 +51,36 @@ export function initAddSheet(root: HTMLElement) {
         <button type="button" class="s-del" id="add-del">Retirer de ce repas</button>
         ${keypadHTML('add', 'Ajouter', { next: false })}
       </div>
+      <div class="only-meal qty">
+        <div class="finfo">Pour un repas dont tu connais seulement le total : estimation à partir d’une photo, d’un menu, d’une étiquette… Le nom est facultatif.</div>
+        <div class="s-err" id="meal-err" role="alert"></div>
+        <button type="button" class="s-del" id="meal-del">Retirer de ce repas</button>
+        ${keypadHTML('meal', 'Ajouter')}
+      </div>
     </div>
   </div>`);
   const el = $('#sheet-add');
-  sheet = createSheet(el, () => $('#add-q').blur());
+  sheet = createSheet(el, () => { $('#add-q').blur(); $('#meal-name').blur(); });
   ed = createEditor({ q: { maxInt: 4, maxDec: 1 } }, ['q'], paintQty);
   // La quantité proposée (1 œuf, la dernière fois…) est remplacée par la première touche tapée.
   const press = ed.press;
   ed.press = k => { if (fresh && (/^\d$/.test(k) || k === ',')) ed.v.q = ''; fresh = false; press(k); };
   bindKeypad(sheet, 'add', () => ed, submit);
+
+  med = createEditor({ kcal: { maxInt: 4, maxDec: 1 }, prot: { maxInt: 3, maxDec: 1 } }, ['kcal', 'prot'], paintMeal);
+  const mpress = med.press;
+  med.press = k => {
+    if (medFresh === med.active && (/^\d$/.test(k) || k === ',')) med.v[med.active] = '';
+    if (k === 'next') { mpress(k); medFresh = med.active; return; }
+    medFresh = null; mpress(k);
+  };
+  const mfocus = med.focus;
+  med.focus = fl => { medFresh = fl; mfocus(fl); };
+  bindKeypad(sheet, 'meal', () => med, submitMeal);
+  on(el, 'click', '#meal-phrase [data-f]', (_e, b) => med.focus(b.dataset.f!));
+  on(el, 'click', '[data-wholemeal]', () => openWholeMeal());
+  $('#meal-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ($('#meal-name') as HTMLInputElement).blur(); } });
+  $('#meal-del').addEventListener('click', removeEntry);
 
   on(el, 'click', '[data-close]', () => sheet.close());
   on(el, 'click', '[data-back]', () => { if (!ctx.entry) setStep('pick'); });
@@ -86,6 +113,12 @@ export function openAdd({ key = ui.today, meal: m }: { key?: string; meal?: Meal
 
 /** Ouvre directement la quantité d'une ligne existante. */
 export function openEditEntry(key: string, entry: Entry) {
+  if (isWholeMeal(entry)) {
+    ctx = { key, meal: entry.meal, entry };
+    openWholeMeal(entry);
+    sheet.open();
+    return;
+  }
   ctx = { key, meal: entry.meal, entry, food: { id: entry.foodId ?? '', name: entry.name, mode: entry.mode, kcal: entry.kcal, prot: entry.prot, unit: entry.unit } };
   ed.set('q', entry.mode === 'g' ? gramsToUnit(entry.qty, store.settings.unit) : entry.qty);
   fresh = true;
@@ -106,10 +139,13 @@ function setStep(s: typeof step) {
   const el = $('#sheet-add');
   el.classList.toggle('is-pick', s === 'pick');
   el.classList.toggle('is-qty', s === 'qty');
-  ($('[data-back]', el) as HTMLElement).style.visibility = s === 'qty' && !ctx.entry ? 'visible' : 'hidden';
+  el.classList.toggle('is-meal', s === 'meal');
+  ($('[data-back]', el) as HTMLElement).style.visibility = s !== 'pick' && !ctx.entry ? 'visible' : 'hidden';
   $('#add-del').hidden = !ctx.entry;
+  $('#meal-del').hidden = !ctx.entry;
   $('[data-pad="add"] [data-k="ok"]').textContent = ctx.entry ? 'Enregistrer' : 'Ajouter';
-  if (s === 'pick') $('#add-err').textContent = '';
+  $('[data-pad="meal"] [data-k="ok"]').textContent = ctx.entry ? 'Enregistrer' : 'Ajouter';
+  if (s === 'pick') { $('#add-err').textContent = ''; $('#meal-err').textContent = ''; }
 }
 
 function paintHead() {
@@ -145,6 +181,7 @@ function paintPicker() {
   } else {
     html = list.map(foodRow).join('') + `<button type="button" class="newfood" data-new>+ Nouvel aliment${q ? ` « ${esc(q)} »` : ''}</button>`;
   }
+  if (!q) html = `<button type="button" class="wholemeal" data-wholemeal><span class="wm-i" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10" cy="10" r="7.5"/><path d="M10 2.5v15M3.5 6.5l13 7M3.5 13.5l13-7"/></svg></span><span class="nm">Repas complet<small>Tu connais seulement le total : kcal et protéines</small></span></button>` + html;
   $('#add-list').innerHTML = html;
 }
 
@@ -207,4 +244,48 @@ function removeEntry() {
   const removed = store.removeEntry(key, ctx.entry.id);
   sheet.close();
   if (removed) toast(`<span>${esc(removed.entry.name)} retiré</span>`, { label: 'Annuler', fn: () => store.restoreEntry(key, removed) });
+}
+
+/* ---------- Repas complet ---------- */
+function openWholeMeal(entry?: Entry) {
+  ($('#meal-name') as HTMLInputElement).value = entry && entry.name !== 'Repas complet' ? entry.name : '';
+  med.set('kcal', entry?.kcal); med.set('prot', entry?.prot);
+  med.active = 'kcal'; medFresh = entry ? 'kcal' : null;
+  setStep('meal'); paintHead(); paintMeal(med);
+}
+
+function mealProblem(): string | null {
+  if (med.v.kcal === '' || !(med.num('kcal') > 0)) return 'Indique les calories du repas.';
+  if (med.v.prot === '') return 'Indique les protéines (0 si aucune).';
+  if (med.num('kcal') > 5000) return 'Plus de 5 000 kcal pour un repas ? Vérifie la valeur.';
+  if (med.num('prot') > 400) return 'Plus de 400 g de protéines pour un repas ? Vérifie la valeur.';
+  if (med.num('prot') * 4 > med.num('kcal') * 1.05) return 'Les protéines dépassent l’énergie indiquée : les deux valeurs sont-elles inversées ?';
+  return null;
+}
+
+function paintMeal(e: Editor) {
+  const tok = (f: string) => `<button type="button" class="tok num ${e.active === f ? 'on' : ''} ${e.shake === f ? 'shake' : ''}" data-f="${f}">${esc(e.v[f]) || '&nbsp;'}</button>`;
+  $('#meal-phrase').innerHTML = `${tok('kcal')} kcal et ${tok('prot')} g de protéines`;
+  const p = mealProblem();
+  const shown = e.v.kcal !== '' && e.v.prot !== '' ? p : null;
+  $('#meal-err').textContent = shown ?? '';
+  $('[data-pad="meal"] [data-k="ok"]').classList.toggle('off', !!p);
+  const sh = $('#meal-phrase .tok.shake'); if (sh) replay(sh as HTMLElement, 'shake');
+}
+
+function submitMeal() {
+  const p = mealProblem();
+  if (p) { $('#meal-err').textContent = p; if (med.v.kcal !== '' && med.v.prot === '') med.active = 'prot'; med.bump(); return; }
+  const name = ($('#meal-name') as HTMLInputElement).value.trim() || 'Repas complet';
+  const kcal = med.num('kcal'), prot = med.num('prot');
+  if (ctx.entry) {
+    store.updateEntry(ctx.key, ctx.entry.id, { name, kcal, prot, meal: ctx.meal });
+    ui.justAdded = ctx.entry.id;
+  } else {
+    ui.justAdded = store.addEntry(ctx.key, ctx.meal, { id: '', name, mode: 'pc', kcal, prot, unit: WHOLE_MEAL_UNIT }, 1).id;
+  }
+  sheet.close();
+  toast(`<i style="background:${MEAL_COLOR[ctx.meal]}"></i><span>${ctx.entry ? 'Modifié' : `${esc(name)} ${meal(ctx.meal).to}`} · ${fmtN(kcal)} kcal</span>`);
+  ui.cur = ctx.key;
+  if (ui.view !== 'jour') go('jour'); else render();
 }

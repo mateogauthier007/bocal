@@ -52,3 +52,37 @@ describe('stockage', () => {
     expect(csv).toContain('"6,3"');
   });
 });
+
+describe('synchronisation', () => {
+  it('note chaque modification locale dans la file d’envoi', () => {
+    const egg = store.foodList().find(f => f.name === 'Œuf')!;
+    store.saveFood({ ...egg, kcal: 72 });
+    expect(store.outbox['food:' + egg.id]).toBe(store.foods.get(egg.id)!.u);
+    expect(store.outbox['day:' + todayKey()]).toBeGreaterThan(0);
+  });
+
+  it('garde la modification locale en attente si elle est plus récente', async () => {
+    const egg = store.foodList().find(f => f.name === 'Œuf')!;
+    const older = (store.outbox['food:' + egg.id] ?? 1) - 1000;
+    await store.applyRemote([{ kind: 'food', id: egg.id, data: { ...egg, kcal: 999 }, deleted: false, updated_at: older }]);
+    expect(store.foods.get(egg.id)!.kcal).toBe(72);
+  });
+
+  it('applique la version du cloud si elle est plus récente, suppressions comprises', async () => {
+    const egg = store.foodList().find(f => f.name === 'Œuf')!;
+    const later = Date.now() + 60_000;
+    await store.applyRemote([{ kind: 'food', id: egg.id, data: { ...egg, kcal: 75 }, deleted: false, updated_at: later }]);
+    expect(store.foods.get(egg.id)!.kcal).toBe(75);
+    expect(store.outbox['food:' + egg.id]).toBeUndefined();
+    await store.applyRemote([{ kind: 'day', id: '2020-01-01', data: { goal: 2000, pgoal: 100, entries: [] }, deleted: true, updated_at: later }]);
+    expect(store.getDay('2020-01-01')).toBeUndefined();
+  });
+
+  it('retire de la file ce qui a été envoyé, sauf si modifié entre-temps', () => {
+    const sent = { ...store.outbox };
+    const k = Object.keys(sent)[0];
+    store.outbox[k] = sent[k] + 5;
+    store.acknowledge(sent);
+    expect(Object.keys(store.outbox)).toEqual([k]);
+  });
+});

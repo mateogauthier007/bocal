@@ -1,4 +1,4 @@
-import type { Profile, QtyMode, WeightUnit } from './types';
+import type { GoalMode, Profile, QtyMode, WeightUnit } from './types';
 
 /** Arrondi au dixième, insensible aux erreurs binaires (150 × 113 / 100 = 169,5 et non 169,49999…). */
 export function round1(x: number): number {
@@ -71,6 +71,11 @@ export function bmr(p: Profile): number {
 /** Dépense quotidienne estimée, arrondie à 10 kcal. */
 export function estimatedExpenditure(p: Profile): number {
   return Math.round((bmr(p) * p.activity) / 10) * 10;
+}
+/** Objectif calorique : dépense estimée, moins un déficit ou plus un surplus choisi. */
+export function goalFromProfile(p: Profile, mode: GoalMode, delta: number): number {
+  const tdee = estimatedExpenditure(p);
+  return mode === 'deficit' ? tdee - delta : mode === 'surplus' ? tdee + delta : tdee;
 }
 /** Repère protéines : 1,8 g par kg, arrondi à 5 g. */
 export function suggestedProtein(p: Profile): number {
